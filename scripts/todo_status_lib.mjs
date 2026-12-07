@@ -1,11 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 export const TODO_HEADING_REGEX = /^### \[([ x~!v])\] ([A-Z]-\d{3}) `(.*?)` (.+)$/;
 export const TODO_QUEUE_ROW_REGEX = /^\|\s*\d+\s*\|\s*([A-Z]-\d{3})\s*\|\s*`(\[[ x~!v]\])`\s*\|/;
 
 export function getRepoRoot(importMetaUrl) {
-  return path.resolve(path.dirname(new URL(importMetaUrl).pathname), '..');
+  return path.resolve(path.dirname(fileURLToPath(importMetaUrl)), '..');
 }
 
 export function readTodoSnapshot(repoRoot) {

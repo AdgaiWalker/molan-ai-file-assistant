@@ -3,9 +3,9 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${0:A}")/.." && pwd)"
-DEVELOPER_DIR="/Users/happy/Downloads/Xcode-beta.app/Contents/Developer"
-JAVA_HOME="${JAVA_HOME:-/Users/happy/.cache/molan-toolchains/jdk17/jdk-17.0.19+10/Contents/Home}"
-ANDROID_HOME="${ANDROID_HOME:-/Users/happy/Library/Android/sdk}"
+DEVELOPER_DIR="${DEVELOPER_DIR:-$(xcode-select -p 2>/dev/null || print -r -- "/Applications/Xcode.app/Contents/Developer")}"
+JAVA_HOME="${JAVA_HOME:-$HOME/.cache/molan-toolchains/jdk17/jdk-17.0.19+10/Contents/Home}"
+ANDROID_HOME="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
 SIMULATOR_NAME="${IOS_SIMULATOR_NAME:-iPhone 17 Pro}"
 SIMULATOR_OS="${IOS_SIMULATOR_OS:-26.5}"
 FIXTURE_NAME="normal.json"

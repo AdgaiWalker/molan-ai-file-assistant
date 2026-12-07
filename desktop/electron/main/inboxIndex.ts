@@ -2,11 +2,32 @@ import initSqlJs, { type Database, type SqlValue } from 'sql.js';
 import { mkdir, open, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { createHash, randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 import * as fs from 'node:fs';
 import path from 'node:path';
 import type { DesktopInboxDocument, InboxChange } from '../../src/shared/sync';
 
 const moduleRequire = createRequire(typeof __filename === 'string' ? __filename : import.meta.url);
+
+function resolveSqlWasmPath(): string {
+  const candidates: Array<() => string> = [
+    () => moduleRequire.resolve('sql.js/dist/sql-wasm.wasm'),
+    () => createRequire(path.join(process.cwd(), 'package.json')).resolve('sql.js/dist/sql-wasm.wasm'),
+    () => {
+      const currentFile = typeof __filename === 'string' ? __filename : fileURLToPath(import.meta.url);
+      return path.resolve(path.dirname(currentFile), '../../cli/node_modules/sql.js/dist/sql-wasm.wasm');
+    },
+  ];
+  for (const candidate of candidates) {
+    try {
+      const resolved = candidate();
+      if (fs.existsSync(resolved)) return resolved;
+    } catch {
+      // try next resolution root
+    }
+  }
+  return moduleRequire.resolve('sql.js/dist/sql-wasm.wasm');
+}
 
 export interface DerivedArtifactRecord {
   id: string;
@@ -167,7 +188,7 @@ export class InboxIndex {
     await mkdir(root, { recursive: true });
     const databasePath = path.join(root, 'index.sqlite');
     const SQL = await initSqlJs({
-      locateFile: () => moduleRequire.resolve('sql.js/dist/sql-wasm.wasm'),
+      locateFile: () => resolveSqlWasmPath(),
     });
     const bytes = await readFile(databasePath).catch((error: NodeJS.ErrnoException) => {
       if (error.code === 'ENOENT') return null;

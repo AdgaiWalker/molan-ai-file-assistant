@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 export const validationDate = '2026-07-21';
-export const repoRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+export const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const validationRunsRoot = path.join(repoRoot, 'docs/validation-runs');
 
 export function validationRelativePath(...segments) {

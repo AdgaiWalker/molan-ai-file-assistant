@@ -95,7 +95,7 @@
 ### 2.4 固定环境
 
 - Android：Android 16 / API 36 `medium_phone` ARM64 模拟器。
-- iOS：`/Users/happy/Downloads/Xcode-beta.app`，Xcode 27.0（Build 27A5228h）。
+- iOS：`$HOME/Downloads/Xcode-beta.app`（或通过 `DEVELOPER_DIR` 指定），Xcode 27.0（Build 27A5228h）。
 - iPhone：iPhone 17 Pro / iOS 26.5 模拟器。
 - iPad：iPad (A16) / iOS 26.5 模拟器。
 - 数据库：PGlite 本地开发入口与 PostgreSQL 18.4 原生集成环境。
@@ -114,8 +114,8 @@ git diff --check
 # Android 与共享核心
 (
   cd native
-  JAVA_HOME='/Users/happy/.cache/molan-toolchains/jdk17/jdk-17.0.19+10/Contents/Home' \
-  ANDROID_HOME='/Users/happy/Library/Android/sdk' \
+  JAVA_HOME="$HOME/.cache/molan-toolchains/jdk17/jdk-17.0.19+10/Contents/Home" \
+  ANDROID_HOME="$HOME/Library/Android/sdk" \
   ./gradlew :shared:allTests :androidApp:assembleDebug :androidApp:testDebugUnitTest
 )
 
@@ -126,9 +126,9 @@ git diff --check
 IOS_SIMULATOR_NAME='iPad (A16)' ./scripts/run_ios_ui_acceptance.sh
 
 # iOS 完整模拟器测试
-DEVELOPER_DIR='/Users/happy/Downloads/Xcode-beta.app/Contents/Developer' \
-JAVA_HOME='/Users/happy/.cache/molan-toolchains/jdk17/jdk-17.0.19+10/Contents/Home' \
-ANDROID_HOME='/Users/happy/Library/Android/sdk' \
+DEVELOPER_DIR="$HOME/Downloads/Xcode-beta.app/Contents/Developer" \
+JAVA_HOME="$HOME/.cache/molan-toolchains/jdk17/jdk-17.0.19+10/Contents/Home" \
+ANDROID_HOME="$HOME/Library/Android/sdk" \
 xcodebuild -quiet \
   -project native/iosApp/Molan.xcodeproj \
   -scheme Molan \
@@ -137,9 +137,9 @@ xcodebuild -quiet \
   test
 
 # iPad 完整模拟器测试
-DEVELOPER_DIR='/Users/happy/Downloads/Xcode-beta.app/Contents/Developer' \
-JAVA_HOME='/Users/happy/.cache/molan-toolchains/jdk17/jdk-17.0.19+10/Contents/Home' \
-ANDROID_HOME='/Users/happy/Library/Android/sdk' \
+DEVELOPER_DIR="$HOME/Downloads/Xcode-beta.app/Contents/Developer" \
+JAVA_HOME="$HOME/.cache/molan-toolchains/jdk17/jdk-17.0.19+10/Contents/Home" \
+ANDROID_HOME="$HOME/Library/Android/sdk" \
 xcodebuild -quiet \
   -project native/iosApp/Molan.xcodeproj \
   -scheme Molan \

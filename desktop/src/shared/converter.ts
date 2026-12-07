@@ -198,8 +198,12 @@ export function convertFile(
       void pdfToMarkdown(inputPath, fileName, outPath).then(resolve);
     } else if (outputFormat === 'md' && inputFormat === 'xlsx') {
       void xlsxToMarkdown(inputPath, fileName, outPath).then(resolve);
+    } else if (outputFormat === 'md' && inputFormat === 'csv') {
+      void csvToMarkdown(inputPath, fileName, outPath).then(resolve);
     } else if (outputFormat === 'md' && inputFormat === 'json') {
       void jsonToMarkdown(inputPath, fileName, outPath).then(resolve);
+    } else if (outputFormat === 'md' && inputFormat === 'md') {
+      void mdToMarkdown(inputPath, fileName, outPath).then(resolve);
     } else if (outputFormat === 'md' && isOfficeToMarkdown(inputFormat)) {
       // Office → Markdown（转换后清理：去噪声/重复标题/多余空行）
       const { from } = pandocFormat(path.extname(inputPath));
@@ -272,6 +276,97 @@ async function xlsxToMarkdown(
   } catch (error) {
     return conversionFailure(inputPath, fileName, outPath, error);
   }
+}
+
+async function csvToMarkdown(
+  inputPath: string,
+  fileName: string,
+  outPath: string,
+): Promise<ConvertResult> {
+  try {
+    const raw = fs.readFileSync(inputPath, 'utf-8').replace(/^\uFEFF/, '');
+    const rows = parseCsv(raw);
+    if (rows.length === 0) {
+      fs.writeFileSync(outPath, `# ${fileName}\n\n_空表格_\n`, 'utf-8');
+      return { inputPath, fileName, ok: true, outputPath: outPath, warnings: [] };
+    }
+    const columnCount = Math.max(...rows.map((row) => row.length), 1);
+    const normalized = rows.map((row) =>
+      Array.from({ length: columnCount }, (_, i) => markdownTableCell(row[i] ?? '')),
+    );
+    const header = `| ${normalized[0].join(' | ')} |`;
+    const separator = `| ${normalized[0].map(() => '---').join(' | ')} |`;
+    const body = normalized.slice(1).map((row) => `| ${row.join(' | ')} |`);
+    const markdown = cleanupMarkdown([header, separator, ...body].join('\n'));
+    fs.writeFileSync(outPath, markdown, 'utf-8');
+    return { inputPath, fileName, ok: true, outputPath: outPath, warnings: [] };
+  } catch (error) {
+    return conversionFailure(inputPath, fileName, outPath, error);
+  }
+}
+
+async function mdToMarkdown(
+  inputPath: string,
+  fileName: string,
+  outPath: string,
+): Promise<ConvertResult> {
+  try {
+    const raw = fs.readFileSync(inputPath, 'utf-8');
+    fs.writeFileSync(outPath, cleanupMarkdown(raw), 'utf-8');
+    return { inputPath, fileName, ok: true, outputPath: outPath, warnings: [] };
+  } catch (error) {
+    return conversionFailure(inputPath, fileName, outPath, error);
+  }
+}
+
+function parseCsv(content: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = '';
+  let inQuotes = false;
+
+  for (let i = 0; i < content.length; i += 1) {
+    const ch = content[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (content[i + 1] === '"') {
+          cell += '"';
+          i += 1;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        cell += ch;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ',') {
+      row.push(cell);
+      cell = '';
+    } else if (ch === '\r') {
+      if (content[i + 1] === '\n') i += 1;
+      row.push(cell);
+      rows.push(row);
+      row = [];
+      cell = '';
+    } else if (ch === '\n') {
+      row.push(cell);
+      rows.push(row);
+      row = [];
+      cell = '';
+    } else {
+      cell += ch;
+    }
+  }
+
+  if (cell.length > 0 || row.length > 0) {
+    row.push(cell);
+    rows.push(row);
+  }
+
+  return rows.filter((r) => !(r.length === 1 && r[0].trim() === ''));
 }
 
 async function jsonToMarkdown(

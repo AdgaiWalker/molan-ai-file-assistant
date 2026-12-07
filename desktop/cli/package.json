@@ -9,16 +9,21 @@
   "bin": {
     "molan": "./dist/index.js"
   },
+  "engines": {
+    "node": ">=22.0.0"
+  },
   "scripts": {
     "build": "node esbuild.config.mjs",
-    "pack:dist": "npm pack --pack-destination dist",
+    "pack:dist": "npm run build && npm pack --pack-destination dist",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },
   "dependencies": {
     "commander": "^13.0.0",
+    "exceljs": "^4.4.0",
     "fast-glob": "^3.3.0",
-    "sql.js": "^1.14.1"
+    "sql.js": "^1.14.1",
+    "unpdf": "^1.6.2"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

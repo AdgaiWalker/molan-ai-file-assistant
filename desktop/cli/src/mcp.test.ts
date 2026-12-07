@@ -190,6 +190,26 @@ describe('molan mcp readonly server', () => {
       await session.close();
     }
   });
+
+  it('遇到非法 JSON 行返回 -32700 而不崩溃，且可继续处理后续请求', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'molan-mcp-parse-'));
+    roots.push(root);
+    const syncRoot = path.join(root, 'sync-inbox');
+
+    const session = startMcpServer(syncRoot);
+    try {
+      const badResponse = await session.raw('{not valid json');
+      expect(badResponse.error).toEqual(expect.objectContaining({
+        code: -32700,
+      }));
+
+      await initializeSession(session);
+      const ping = await session.request({ jsonrpc: '2.0', id: 99, method: 'ping' });
+      expect(ping.result).toEqual({});
+    } finally {
+      await session.close();
+    }
+  });
 });
 
 async function initializeSession(session: McpSession): Promise<void> {
@@ -326,6 +346,7 @@ function versionChange(
 
 interface McpSession {
   request(message: Record<string, unknown>): Promise<any>;
+  raw(line: string): Promise<any>;
   notify(message: Record<string, unknown>): void;
   close(): Promise<void>;
   nextId(): number;
@@ -359,6 +380,12 @@ function startMcpServer(syncRoot: string): McpSession {
       return new Promise((resolve) => {
         queue.push(resolve);
         proc.stdin.write(`${JSON.stringify(message)}\n`);
+      });
+    },
+    raw(line) {
+      return new Promise((resolve) => {
+        queue.push(resolve);
+        proc.stdin.write(`${line}\n`);
       });
     },
     notify(message) {

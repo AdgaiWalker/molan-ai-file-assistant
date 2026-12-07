@@ -24,26 +24,63 @@ const READ_ONLY_TOOL_ANNOTATIONS = {
   openWorldHint: false,
 } as const;
 
-export async function startMcpStdioServer(syncRootInput: unknown, input: NodeJS.ReadableStream, output: Writable): Promise<void> {
+export async function startMcpStdioServer(
+  syncRootInput: unknown,
+  input: NodeJS.ReadableStream,
+  output: Writable,
+): Promise<{ whenIdle: () => Promise<void> }> {
   const syncRoot = resolveSyncRoot(syncRootInput);
   let initialized = false;
   let buffer = '';
+  let processingChain = Promise.resolve();
+
+  const enqueueLine = (line: string) => {
+    processingChain = processingChain.then(async () => {
+      let message: JsonRpcMessage;
+      try {
+        message = JSON.parse(line) as JsonRpcMessage;
+      } catch {
+        output.write(`${JSON.stringify(rpcError(null, -32700, '无效的 JSON-RPC 请求'))}\n`);
+        return;
+      }
+      if (!isRecord(message)) {
+        output.write(`${JSON.stringify(rpcError(null, -32600, '无效的 JSON-RPC 对象'))}\n`);
+        return;
+      }
+      try {
+        const response = await handleMessage(syncRoot, message, () => {
+          initialized = true;
+        }, initialized);
+        if (response) output.write(`${JSON.stringify(response)}\n`);
+      } catch (error) {
+        if (message.id !== undefined) {
+          const detail = error instanceof Error ? error.message : String(error);
+          output.write(`${JSON.stringify(rpcError(message.id, -32603, detail))}\n`);
+        }
+      }
+    });
+  };
 
   input.setEncoding?.('utf-8');
-  input.on('data', async (chunk: string) => {
+  input.on('data', (chunk: string) => {
     buffer += chunk;
     while (buffer.includes('\n')) {
       const index = buffer.indexOf('\n');
       const line = buffer.slice(0, index).trim();
       buffer = buffer.slice(index + 1);
       if (!line) continue;
-      const message = JSON.parse(line) as JsonRpcMessage;
-      const response = await handleMessage(syncRoot, message, () => {
-        initialized = true;
-      }, initialized);
-      if (response) output.write(`${JSON.stringify(response)}\n`);
+      enqueueLine(line);
     }
   });
+  input.on('end', () => {
+    const trailing = buffer.trim();
+    buffer = '';
+    if (trailing) enqueueLine(trailing);
+  });
+
+  return {
+    whenIdle: () => processingChain,
+  };
 }
 
 async function handleMessage(
@@ -71,6 +108,11 @@ async function handleMessage(
 
   if (message.method === 'notifications/initialized') {
     markInitialized();
+    return null;
+  }
+
+  // JSON-RPC 2.0 通知（无 id）不返回错误响应
+  if (message.id === undefined) {
     return null;
   }
 

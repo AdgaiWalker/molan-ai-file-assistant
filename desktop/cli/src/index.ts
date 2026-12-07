@@ -129,6 +129,38 @@ function resolveSourceMode(value: unknown): SourceMode {
   throw new Error(`不支持的数据来源：${String(value)}`);
 }
 
+function resolveOutputFormat(value: unknown): ConvertFormat | null {
+  const normalized = String(value ?? 'md').trim().toLowerCase();
+  if (normalized === 'markdown') return 'md';
+  if (normalized === 'md' || normalized === 'json' || normalized === 'docx' || normalized === 'pdf') {
+    return normalized;
+  }
+  return null;
+}
+
+function formatSyncCommandError(error: unknown) {
+  const message = error instanceof Error ? error.message : String(error);
+  if (message === CLOUD_ERROR_CODES.SYNC_ROOT_REQUIRED) {
+    return {
+      ok: false,
+      errorCode: CLOUD_ERROR_CODES.SYNC_ROOT_REQUIRED,
+      error: '缺少真实收件箱路径，请传 --sync-root <dir> 或设置 MOLAN_SYNC_ROOT',
+      results: [],
+    };
+  }
+  return {
+    ok: false,
+    errorCode: CLOUD_ERROR_CODES.CLOUD_WRITE_FAILED,
+    error: message,
+    results: [],
+  };
+}
+
+function isPathInside(parentDir: string, candidatePath: string): boolean {
+  const relative = path.relative(path.resolve(parentDir), path.resolve(candidatePath));
+  return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
+}
+
 function resolveSyncRoot(value: unknown): string {
   const explicit = typeof value === 'string' && value.trim() ? value.trim() : process.env['MOLAN_SYNC_ROOT'];
   if (!explicit) throw new Error(CLOUD_ERROR_CODES.SYNC_ROOT_REQUIRED);
@@ -332,33 +364,48 @@ program
 program
   .command('convert [inputs...]')
   .description('将文件转换为指定格式。默认将 Office 文件转为 Markdown。')
-  .option('--to <format>', '输出格式：md, json, docx, pdf', 'md')
+  .option('--to <format>', '输出格式：md, json, docx, pdf（也接受 markdown）', 'md')
   .option('--out <dir>', '输出目录', '.')
   .option('--batch', '启用批量模式，输入可以是 glob 或目录')
   .option('--concurrency <n>', '批量并发数', '4')
   .option('--json', '以 JSON 格式输出结果到 stdout')
   .option('--preserve-images', '把 Office 文档里的图片抽到 <输出目录>/media，Markdown 用相对路径引用')
   .action(async (inputs: string[], opts) => {
-    const outputFormat = opts.to as ConvertFormat;
+    const outputFormat = resolveOutputFormat(opts.to);
     const outputDir = path.resolve(opts.out);
     const asJson = opts.json;
-    const isBatch = opts.batch || inputs.length > 1;
     const preserveImages = !!opts.preserveImages;
 
-    // 确保输出目录存在
-    fs.mkdirSync(outputDir, { recursive: true });
+    if (!outputFormat) {
+      const result = {
+        ok: false,
+        errorCode: ERROR_CODES.UNSUPPORTED_FORMAT,
+        error: `不支持的输出格式：${String(opts.to)}（支持 md/json/docx/pdf）`,
+        results: [],
+      };
+      if (asJson) console.log(JSON.stringify(result, null, 2));
+      else console.error(`错误：${result.error}`);
+      process.exit(1);
+    }
 
-    // 展开 glob（fast-glob 要求正斜杠分隔符，path.join 在 Windows 会产出反斜杠导致匹配为空）
-    let files: string[] = inputs;
-    if (isBatch && inputs.length === 1) {
-      const input = inputs[0];
+    // 展开目录与 glob（fast-glob 要求正斜杠分隔符，path.join 在 Windows 会产出反斜杠导致匹配为空）
+    const expandedFiles: string[] = [];
+    for (const input of inputs) {
       let isDir = false;
       try { isDir = fs.statSync(input).isDirectory(); } catch { /* glob 或不存在 */ }
-      if (input.includes('*') || isDir) {
-        const pattern = isDir ? `${input.replace(/\\/g, '/')}/**/*` : input;
-        files = await fg([pattern], { onlyFiles: true, caseSensitiveMatch: false });
+      if (isDir) {
+        const pattern = `${input.replace(/\\/g, '/')}/**/*`;
+        const matches = await fg([pattern], { onlyFiles: true, caseSensitiveMatch: false });
+        expandedFiles.push(...matches.filter((match) => !isPathInside(outputDir, match)));
+      } else if (input.includes('*') || input.includes('?') || input.includes('[')) {
+        const matches = await fg([input.replace(/\\/g, '/')], { onlyFiles: true, caseSensitiveMatch: false });
+        expandedFiles.push(...matches.filter((match) => !isPathInside(outputDir, match)));
+      } else {
+        expandedFiles.push(input);
       }
     }
+    const files = expandedFiles;
+    const isBatch = Boolean(opts.batch) || files.length > 1;
 
     if (files.length === 0) {
       const result = { ok: false, errorCode: ERROR_CODES.INPUT_NOT_FOUND, error: '未找到输入文件', results: [] };
@@ -376,6 +423,9 @@ program
       else console.error('错误：没有支持的文件格式');
       process.exit(1);
     }
+
+    // 确保输出目录存在（仅在有有效输入后创建）
+    fs.mkdirSync(outputDir, { recursive: true });
 
     const inputs_ = valid.map((p) => ({ inputPath: p, fileName: path.basename(p) }));
 
@@ -422,6 +472,8 @@ program
         nodeVersion: process.version,
         platform: process.platform,
         supportedFormats: ['docx', 'pdf', 'pptx', 'xlsx', 'csv', 'md', 'json'],
+        builtinFormats: ['pdf', 'xlsx', 'csv', 'md', 'json'],
+        pandocFormats: ['docx', 'pptx'],
         ...(status.reason ? { reason: status.reason } : {}),
       };
       console.log(JSON.stringify(result, null, 2));
@@ -441,7 +493,15 @@ program
   .action(async (file: string, opts) => {
     const inputPath = path.resolve(file);
     const asJson = opts.json;
-    const source = resolveSourceMode(opts.source);
+    let source: SourceMode;
+    try {
+      source = resolveSourceMode(opts.source);
+    } catch (err: unknown) {
+      const result = formatSyncCommandError(err);
+      if (asJson) console.log(JSON.stringify(result, null, 2));
+      else console.error(`错误：${result.error}`);
+      process.exit(1);
+    }
 
     if (!fs.existsSync(inputPath) || !fs.statSync(inputPath).isFile()) {
       const result = { ok: false, errorCode: ERROR_CODES.INPUT_NOT_FOUND, error: '文件不存在', results: [] };
@@ -477,8 +537,8 @@ program
         if (asJson) console.log(JSON.stringify(result, null, 2));
         else console.log(`✓ 已导入真实收件箱：${imported.title} (${imported.id})`);
         process.exit(0);
-      } catch (err: any) {
-        const result = { ok: false, errorCode: CLOUD_ERROR_CODES.CLOUD_WRITE_FAILED, error: err.message, results: [] };
+      } catch (err: unknown) {
+        const result = formatSyncCommandError(err);
         if (asJson) console.log(JSON.stringify(result, null, 2));
         else console.error(`错误：${result.error}`);
         process.exit(1);
@@ -525,28 +585,35 @@ program
   .description('列出本地 AI 文件收件箱，供 AI/agent 选择后读取。')
   .option('--json', '以 JSON 格式输出结果到 stdout'))
   .action(async (opts) => {
-    const source = resolveSourceMode(opts.source);
-    const result = source === 'synced'
-      ? await syncedPullResult(resolveSyncRoot(opts.syncRoot))
-      : (() => {
-          const index = readCloudIndex();
-          return index.documents.length > 0
-            ? cloudSummary(index.documents)
-            : { ok: false, errorCode: CLOUD_ERROR_CODES.CLOUD_EMPTY, error: 'AI 文件收件箱为空', results: [] };
-        })();
+    try {
+      const source = resolveSourceMode(opts.source);
+      const result = source === 'synced'
+        ? await syncedPullResult(resolveSyncRoot(opts.syncRoot))
+        : (() => {
+            const index = readCloudIndex();
+            return index.documents.length > 0
+              ? cloudSummary(index.documents)
+              : { ok: false, errorCode: CLOUD_ERROR_CODES.CLOUD_EMPTY, error: 'AI 文件收件箱为空', results: [] };
+          })();
 
-    if (opts.json) {
-      console.log(JSON.stringify(result, null, 2));
-    } else {
-      if (!result.ok || result.results.length === 0) {
-        console.error(source === 'synced' ? '真实收件箱为空' : 'AI 文件收件箱为空');
+      if (opts.json) {
+        console.log(JSON.stringify(result, null, 2));
       } else {
-        for (const doc of result.results) {
-          console.log(`${doc.id}\t${doc.kind}\t${doc.title}`);
+        if (!result.ok || result.results.length === 0) {
+          console.error(source === 'synced' ? '真实收件箱为空' : 'AI 文件收件箱为空');
+        } else {
+          for (const doc of result.results) {
+            console.log(`${doc.id}\t${doc.kind}\t${doc.title}`);
+          }
         }
       }
+      process.exit(result.ok ? 0 : 1);
+    } catch (err: unknown) {
+      const result = formatSyncCommandError(err);
+      if (opts.json) console.log(JSON.stringify(result, null, 2));
+      else console.error(`错误：${result.error}`);
+      process.exit(1);
     }
-    process.exit(result.ok ? 0 : 1);
   });
 
 sourceOptions(
@@ -555,39 +622,46 @@ program
   .description('读取本地 AI 文件收件箱中的 Markdown/JSON/文本内容。')
   .option('--json', '以 JSON 格式输出结果到 stdout'))
   .action(async (idOrTitle: string, opts) => {
-    const source = resolveSourceMode(opts.source);
-    const result = source === 'synced'
-      ? await syncedReadResult(resolveSyncRoot(opts.syncRoot), idOrTitle)
-      : (() => {
-          const index = readCloudIndex();
-          const doc = findCloudDocument(index, idOrTitle);
+    try {
+      const source = resolveSourceMode(opts.source);
+      const result = source === 'synced'
+        ? await syncedReadResult(resolveSyncRoot(opts.syncRoot), idOrTitle)
+        : (() => {
+            const index = readCloudIndex();
+            const doc = findCloudDocument(index, idOrTitle);
 
-          if (!doc || !fs.existsSync(doc.storedPath)) {
-            return { ok: false, errorCode: CLOUD_ERROR_CODES.CLOUD_DOCUMENT_NOT_FOUND, error: '未找到文件', results: [] };
-          }
+            if (!doc || !fs.existsSync(doc.storedPath)) {
+              return { ok: false, errorCode: CLOUD_ERROR_CODES.CLOUD_DOCUMENT_NOT_FOUND, error: '未找到文件', results: [] };
+            }
 
-          const content = fs.readFileSync(doc.storedPath, 'utf-8');
-          return {
-            ok: true,
-            total: 1,
-            success: 1,
-            failed: 0,
-            results: [{
+            const content = fs.readFileSync(doc.storedPath, 'utf-8');
+            return {
               ok: true,
-              id: doc.id,
-              title: doc.title,
-              kind: doc.kind,
-              outputPath: doc.storedPath,
-              content,
-              updatedAt: doc.updatedAt,
-            }],
-          };
-        })();
+              total: 1,
+              success: 1,
+              failed: 0,
+              results: [{
+                ok: true,
+                id: doc.id,
+                title: doc.title,
+                kind: doc.kind,
+                outputPath: doc.storedPath,
+                content,
+                updatedAt: doc.updatedAt,
+              }],
+            };
+          })();
 
-    if (opts.json) console.log(JSON.stringify(result, null, 2));
-    else if (result.ok) console.log(result.results[0].content);
-    else console.error(`错误：${result.error}`);
-    process.exit(result.ok ? 0 : 1);
+      if (opts.json) console.log(JSON.stringify(result, null, 2));
+      else if (result.ok) console.log(result.results[0].content);
+      else console.error(`错误：${result.error}`);
+      process.exit(result.ok ? 0 : 1);
+    } catch (err: unknown) {
+      const result = formatSyncCommandError(err);
+      if (opts.json) console.log(JSON.stringify(result, null, 2));
+      else console.error(`错误：${result.error}`);
+      process.exit(1);
+    }
   });
 
 sourceOptions(
@@ -597,11 +671,18 @@ program
   .option('--scope <scope>', '授权范围：document 或 collection', 'document')
   .option('--json', '以 JSON 格式输出结果到 stdout'))
   .action(async (target: string, opts) => {
-    const result = await syncedAccessResult(resolveSyncRoot(opts.syncRoot), target, opts.scope, true);
-    if (opts.json) console.log(JSON.stringify(result, null, 2));
-    else if (result.ok) console.log(`✓ 已授权：${target}`);
-    else console.error(`错误：${result.error}`);
-    process.exit(result.ok ? 0 : 1);
+    try {
+      const result = await syncedAccessResult(resolveSyncRoot(opts.syncRoot), target, opts.scope, true);
+      if (opts.json) console.log(JSON.stringify(result, null, 2));
+      else if (result.ok) console.log(`✓ 已授权：${target}`);
+      else console.error(`错误：${result.error}`);
+      process.exit(result.ok ? 0 : 1);
+    } catch (err: unknown) {
+      const result = formatSyncCommandError(err);
+      if (opts.json) console.log(JSON.stringify(result, null, 2));
+      else console.error(`错误：${result.error}`);
+      process.exit(1);
+    }
   });
 
 sourceOptions(
@@ -611,11 +692,18 @@ program
   .option('--scope <scope>', '撤回范围：document 或 collection', 'document')
   .option('--json', '以 JSON 格式输出结果到 stdout'))
   .action(async (target: string, opts) => {
-    const result = await syncedAccessResult(resolveSyncRoot(opts.syncRoot), target, opts.scope, false);
-    if (opts.json) console.log(JSON.stringify(result, null, 2));
-    else if (result.ok) console.log(`✓ 已撤回：${target}`);
-    else console.error(`错误：${result.error}`);
-    process.exit(result.ok ? 0 : 1);
+    try {
+      const result = await syncedAccessResult(resolveSyncRoot(opts.syncRoot), target, opts.scope, false);
+      if (opts.json) console.log(JSON.stringify(result, null, 2));
+      else if (result.ok) console.log(`✓ 已撤回：${target}`);
+      else console.error(`错误：${result.error}`);
+      process.exit(result.ok ? 0 : 1);
+    } catch (err: unknown) {
+      const result = formatSyncCommandError(err);
+      if (opts.json) console.log(JSON.stringify(result, null, 2));
+      else console.error(`错误：${result.error}`);
+      process.exit(1);
+    }
   });
 
 sourceOptions(
@@ -663,8 +751,8 @@ program
       });
       console.log(JSON.stringify(result, null, 2));
       process.exit(result.ok ? 0 : 1);
-    } catch (error: any) {
-      const result = { ok: false, errorCode: CLOUD_ERROR_CODES.CLOUD_WRITE_FAILED, error: error.message, results: [] };
+    } catch (error: unknown) {
+      const result = formatSyncCommandError(error);
       console.log(JSON.stringify(result, null, 2));
       process.exit(1);
     }
@@ -676,9 +764,15 @@ program
   .description('确认一份待处理的 AI 结果草稿，并写成新版本或新文档。')
   .option('--json', '以 JSON 格式输出结果到 stdout'))
   .action(async (draftId: string, opts) => {
-    const result = await confirmExistingDraft(resolveSyncRoot(opts.syncRoot), draftId);
-    console.log(JSON.stringify(result, null, 2));
-    process.exit(result.ok ? 0 : 1);
+    try {
+      const result = await confirmExistingDraft(resolveSyncRoot(opts.syncRoot), draftId);
+      console.log(JSON.stringify(result, null, 2));
+      process.exit(result.ok ? 0 : 1);
+    } catch (error: unknown) {
+      const result = formatSyncCommandError(error);
+      console.log(JSON.stringify(result, null, 2));
+      process.exit(1);
+    }
   });
 
 sourceOptions(
@@ -687,21 +781,34 @@ program
   .description('取消一份待确认的 AI 结果草稿。')
   .option('--json', '以 JSON 格式输出结果到 stdout'))
   .action(async (draftId: string, opts) => {
-    const result = await discardExistingDraft(resolveSyncRoot(opts.syncRoot), draftId);
-    console.log(JSON.stringify(result, null, 2));
-    process.exit(result.ok ? 0 : 1);
+    try {
+      const result = await discardExistingDraft(resolveSyncRoot(opts.syncRoot), draftId);
+      console.log(JSON.stringify(result, null, 2));
+      process.exit(result.ok ? 0 : 1);
+    } catch (error: unknown) {
+      const result = formatSyncCommandError(error);
+      console.log(JSON.stringify(result, null, 2));
+      process.exit(1);
+    }
   });
 
 program
   .command('mcp')
-  .description('以 stdio 方式启动最小 MCP 只读服务器。')
+  .description('以 stdio 方式启动 MCP 服务器（授权读取与结果写回）。')
   .option('--sync-root <dir>', '真实收件箱根目录；也可通过 MOLAN_SYNC_ROOT 指定')
   .action(async (opts) => {
-    await startMcpStdioServer(opts.syncRoot, process.stdin, process.stdout);
-    await new Promise<void>((resolve) => {
-      process.stdin.on('end', () => resolve());
-      process.stdin.on('close', () => resolve());
-    });
+    try {
+      const server = await startMcpStdioServer(opts.syncRoot, process.stdin, process.stdout);
+      await new Promise<void>((resolve) => {
+        process.stdin.once('end', () => resolve());
+        process.stdin.once('close', () => resolve());
+      });
+      await server.whenIdle();
+    } catch (error: unknown) {
+      const result = formatSyncCommandError(error);
+      console.error(`错误：${result.error}`);
+      process.exit(1);
+    }
   });
 
 void program.parseAsync();

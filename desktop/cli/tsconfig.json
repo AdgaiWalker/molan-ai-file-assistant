@@ -11,6 +11,14 @@
     "allowSyntheticDefaultImports": true,
     "outDir": "dist",
     "rootDir": "..",
+    "baseUrl": ".",
+    "typeRoots": ["./node_modules/@types"],
+    "paths": {
+      "exceljs": ["./node_modules/exceljs"],
+      "fast-glob": ["./node_modules/fast-glob"],
+      "sql.js": ["./node_modules/@types/sql.js"],
+      "unpdf": ["./node_modules/unpdf"]
+    },
     "types": ["node"]
   },
   "include": ["src/**/*.ts", "../src/shared/converter.ts"]

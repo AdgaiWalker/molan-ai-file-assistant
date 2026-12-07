@@ -26,8 +26,8 @@ pandoc_extracted/
 desktop/resources/pandoc
 desktop/resources/pandoc.exe
 desktop/resources/pandoc-extracted/
-sample.docx
-sample_1.docx
+/sample.docx
+/sample_1.docx
 
 # Out-of-scope personal files (config.json contains plaintext credentials)
 config.json
@@ -52,3 +52,7 @@ server/.local-sync/
 
 # Local agent instructions
 AGENTS.local.md
+
+# Python cache
+__pycache__/
+*.pyc

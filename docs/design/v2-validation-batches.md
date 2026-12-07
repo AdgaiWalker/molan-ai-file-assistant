@@ -80,7 +80,7 @@ node scripts/v2_validation_report.mjs --batch gate_d_sync --out default
 - Android：微信、QQ、浏览器、文件管理器
 - iPhone / iPad：微信、QQ、Safari、“文件”App、系统分享面板
 
-每条证据都必须填写 [TODO.md](/Users/happy/Desktop/molan-ai-file-assistant/TODO.md) 的 13.2 模板。
+每条证据都必须填写 [TODO.md](../../TODO.md) 的 13.2 模板。
 
 ## 2. 批次 B：Gate D 外部批次
 

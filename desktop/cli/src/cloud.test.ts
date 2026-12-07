@@ -329,6 +329,16 @@ describe('molan cloud commands', () => {
       auditResult: 'success',
     }));
   });
+
+  it('synced 模式缺少 --sync-root 时返回结构化 E_SYNC_ROOT_REQUIRED 错误而非未捕获异常', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'molan-cli-sync-missing-'));
+    const res = runJson(['pull', '--source', 'synced', '--json'], root, { MOLAN_SYNC_ROOT: '' });
+    expect(res.status).toBe(1);
+    expect(res.body).toEqual(expect.objectContaining({
+      ok: false,
+      errorCode: 'E_SYNC_ROOT_REQUIRED',
+    }));
+  });
 });
 
 function syncedDocumentChange(): Extract<InboxChange, { kind: 'document' }> {

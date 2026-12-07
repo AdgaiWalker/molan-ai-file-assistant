@@ -2,9 +2,10 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { validationDate } from './v2_validation_data.mjs';
 
-const repoRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const defaultDir = path.join(repoRoot, 'docs/validation-runs', validationDate, 'legacy_mobile');
 const defaultMarkdownPath = path.join(defaultDir, 'legacy-mobile-retirement-audit.md');
 const defaultJsonPath = path.join(defaultDir, 'legacy-mobile-retirement-audit.json');

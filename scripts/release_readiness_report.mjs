@@ -3,9 +3,10 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { validationDate, validationAbsolutePath, validationRelativePath } from './v2_validation_data.mjs';
 
-const repoRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const defaultOutputDir = validationAbsolutePath('release_dry_run');
 const defaultMarkdownPath = path.join(defaultOutputDir, 'release-readiness-snapshot.md');
 const defaultJsonPath = path.join(defaultOutputDir, 'release-readiness-snapshot.json');

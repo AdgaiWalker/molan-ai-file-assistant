@@ -10,12 +10,13 @@ await esbuild.build({
   entryPoints: [path.join(__dirname, 'src/index.ts')],
   bundle: true,
   platform: 'node',
-  target: 'node20',
+  target: 'node22',
   format: 'cjs',
   outfile: path.join(__dirname, 'dist/index.js'),
+  nodePaths: [path.join(__dirname, 'node_modules')],
 
   // 不写 banner — 手动 prepend shebang 避免重复
-  external: ['fast-glob'],
+  external: ['fast-glob', 'sql.js', 'exceljs'],
 });
 
 // 手动 prepend shebang（去掉 esbuild banner 可能残留的额外 shebang）
@@ -25,4 +26,5 @@ while (content.startsWith('#!/usr/bin/env node\n')) {
   content = content.slice('#!/usr/bin/env node\n'.length);
 }
 fs.writeFileSync(outPath, `#!/usr/bin/env node\n${content}`, 'utf-8');
+fs.chmodSync(outPath, 0o755);
 console.log('CLI built: dist/index.js');

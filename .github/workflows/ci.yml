@@ -7,8 +7,48 @@ on:
     branches: [main]
 
 jobs:
-  contracts-and-server:
-    name: Contracts & PostgreSQL sync server
+  contracts:
+    name: Contracts & repo scripts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Verify contracts
+        working-directory: contracts
+        run: npm test && npm run check
+      - name: Verify repository scripts
+        run: |
+          node --test scripts/v2_validation_report.test.mjs
+          node scripts/todo_consistency_check.mjs
+          python3 -m unittest scripts/test_download_pandoc.py
+
+  desktop-cli:
+    name: Desktop CLI (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    defaults:
+      run:
+        working-directory: desktop/cli
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: desktop/cli/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+      - run: npm test
+      - run: npm run pack:dist
+
+  sync-server:
+    name: PostgreSQL sync server
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -29,8 +69,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Verify contracts
-        run: node --test contracts/test/*.test.mjs && node contracts/src/check.mjs
       - name: Verify server with PostgreSQL
         working-directory: server
         env:
@@ -54,24 +92,6 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
-
-  desktop-cli:
-    name: Desktop CLI typecheck, build & tests
-    runs-on: windows-latest
-    defaults:
-      run:
-        working-directory: desktop/cli
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-          cache: npm
-          cache-dependency-path: desktop/cli/package-lock.json
-      - run: npm ci
-      - run: npm run typecheck
-      - run: npm run build
-      - run: npm run test
 
   native-android:
     name: Native Android build & tests

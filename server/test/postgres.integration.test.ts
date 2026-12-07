@@ -45,7 +45,7 @@ const acceptanceFixtures = [
     format: 'docx',
     mediaType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
     sizeBytes: 36_796,
-    sha256: '032df5f6f1c5e33f945c3824d68ea1c1f30259fd0da280d95d69267d31e61570',
+    sha256: 'fc293f93ae354051e4ba6c699dc8b5f28568194c5331add66ec892aea6f8a913',
   },
   {
     path: 'desktop/cli/test-fixtures/sample.pdf',
