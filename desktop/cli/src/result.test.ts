@@ -12,7 +12,7 @@ const roots: string[] = [];
 
 afterEach(() => {
   for (const root of roots.splice(0)) {
-    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -336,7 +336,17 @@ describe('molan AI result commands', () => {
       expect(created).toBeTruthy();
       expect(family?.aiResults).toHaveLength(1);
     } finally {
-      client.kill('SIGTERM');
+      client.stdin?.end();
+      if (client.exitCode === null) {
+        client.kill('SIGTERM');
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(() => resolve(), 2_000);
+          client.once('exit', () => {
+            clearTimeout(timer);
+            resolve();
+          });
+        });
+      }
     }
   });
 });

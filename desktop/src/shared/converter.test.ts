@@ -69,25 +69,27 @@ describe('pandocPath 路径解析', () => {
   });
 
   it('打包后的应用优先使用 process.resourcesPath 下的 pandoc', () => {
+    const expected = path.join('/Applications/Molan.app/Contents/Resources', 'pandoc');
     const resolved = pandocPath({
       env: {},
       resourcesPath: '/Applications/Molan.app/Contents/Resources',
       platform: 'darwin',
-      existsSync: (target) => target === '/Applications/Molan.app/Contents/Resources/pandoc',
+      existsSync: (target) => target === expected,
       baseDir: '/repo/desktop/out/shared',
     });
-    expect(resolved).toBe('/Applications/Molan.app/Contents/Resources/pandoc');
+    expect(resolved).toBe(expected);
   });
 
   it('开发环境会回退到 desktop/resources/pandoc.exe', () => {
+    const expected = path.join('/repo/desktop/out/shared', '../../resources/pandoc.exe');
     const resolved = pandocPath({
       env: {},
       resourcesPath: undefined,
       platform: 'win32',
       baseDir: '/repo/desktop/out/shared',
-      existsSync: (target) => target === '/repo/desktop/resources/pandoc.exe',
+      existsSync: (target) => target === expected,
     });
-    expect(resolved).toBe('/repo/desktop/resources/pandoc.exe');
+    expect(resolved).toBe(expected);
   });
 
   it('非 Windows 平台不会误选 pandoc.exe，而是回退到系统 pandoc', () => {
