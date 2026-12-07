@@ -156,9 +156,35 @@ function formatSyncCommandError(error: unknown) {
   };
 }
 
+function canonicalPath(target: string): string {
+  const resolved = path.resolve(target);
+  try {
+    return fs.realpathSync(resolved);
+  } catch {
+    const parent = path.dirname(resolved);
+    if (parent === resolved) return resolved;
+    return path.join(canonicalPath(parent), path.basename(resolved));
+  }
+}
+
 function isPathInside(parentDir: string, candidatePath: string): boolean {
-  const relative = path.relative(path.resolve(parentDir), path.resolve(candidatePath));
+  const relative = path.relative(canonicalPath(parentDir), canonicalPath(candidatePath));
   return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
+}
+
+function isStrictSubpath(parentDir: string, candidatePath: string): boolean {
+  const relative = path.relative(canonicalPath(parentDir), canonicalPath(candidatePath));
+  return relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative);
+}
+
+function globBaseDir(pattern: string): string {
+  const normalized = pattern.replace(/\\/g, '/');
+  const magicIndex = normalized.search(/[*?[]/);
+  if (magicIndex === -1) return path.resolve(path.dirname(pattern));
+  const prefix = normalized.slice(0, magicIndex);
+  const lastSlash = prefix.lastIndexOf('/');
+  const base = lastSlash === -1 ? '.' : (prefix.slice(0, lastSlash) || '/');
+  return path.resolve(base);
 }
 
 function resolveSyncRoot(value: unknown): string {
@@ -394,12 +420,16 @@ program
       let isDir = false;
       try { isDir = fs.statSync(input).isDirectory(); } catch { /* glob 或不存在 */ }
       if (isDir) {
+        const resolvedInput = path.resolve(input);
         const pattern = `${input.replace(/\\/g, '/')}/**/*`;
         const matches = await fg([pattern], { onlyFiles: true, caseSensitiveMatch: false });
-        expandedFiles.push(...matches.filter((match) => !isPathInside(outputDir, match)));
+        const excludeOut = isStrictSubpath(resolvedInput, outputDir);
+        expandedFiles.push(...(excludeOut ? matches.filter((match) => !isPathInside(outputDir, match)) : matches));
       } else if (input.includes('*') || input.includes('?') || input.includes('[')) {
+        const scanBase = globBaseDir(input);
         const matches = await fg([input.replace(/\\/g, '/')], { onlyFiles: true, caseSensitiveMatch: false });
-        expandedFiles.push(...matches.filter((match) => !isPathInside(outputDir, match)));
+        const excludeOut = isStrictSubpath(scanBase, outputDir);
+        expandedFiles.push(...(excludeOut ? matches.filter((match) => !isPathInside(outputDir, match)) : matches));
       } else {
         expandedFiles.push(input);
       }

@@ -145,6 +145,7 @@ xcodebuild \
 node scripts/todo_consistency_check.mjs
 node --test scripts/v2_validation_report.test.mjs
 python3 -m unittest scripts/test_download_pandoc.py
+# 外部批次预检（因官网已拆分为独立仓库，G-007 项会提示 evidence: site missing）
 node scripts/v2_validation_preflight.mjs
 ```
 

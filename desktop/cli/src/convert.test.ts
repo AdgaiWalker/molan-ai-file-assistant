@@ -90,4 +90,32 @@ describe('molan convert standalone (without pandoc)', () => {
     expect(second.body.total).toBe(2);
     expect(second.body.success).toBe(2);
   });
+
+  it('supports subdirectory and glob inputs when --out defaults to cwd (.)', () => {
+    const root = makeRoot('molan-convert-default-out-');
+    const docsDir = path.join(root, 'docs');
+    fs.mkdirSync(docsDir, { recursive: true });
+    fs.copyFileSync(path.join(fixtures, 'sample.csv'), path.join(docsDir, 'a.csv'));
+    fs.copyFileSync(path.join(fixtures, 'sample.csv'), path.join(root, 'b.csv'));
+
+    const fromSubdir = runCli(['convert', './docs', '--to', 'md', '--json'], root);
+    expect(fromSubdir.status).toBe(0);
+    expect(fromSubdir.body.total).toBe(1);
+    expect(fromSubdir.body.success).toBe(1);
+    expect(fs.existsSync(path.join(root, 'a.md'))).toBe(true);
+
+    const fromGlob = runCli(['convert', '*.csv', '--to', 'md', '--json'], root);
+    expect(fromGlob.status).toBe(0);
+    expect(fromGlob.body.total).toBe(1);
+    expect(fromGlob.body.success).toBe(1);
+    expect(fs.existsSync(path.join(root, 'b.md'))).toBe(true);
+
+    const nestedOut = path.join(docsDir, 'out');
+    const fromRecursiveGlob1 = runCli(['convert', 'docs/**/*', '--to', 'md', '--out', nestedOut, '--json'], root);
+    expect(fromRecursiveGlob1.status).toBe(0);
+    expect(fromRecursiveGlob1.body.total).toBe(1);
+    const fromRecursiveGlob2 = runCli(['convert', 'docs/**/*', '--to', 'md', '--out', nestedOut, '--json'], root);
+    expect(fromRecursiveGlob2.status).toBe(0);
+    expect(fromRecursiveGlob2.body.total).toBe(1);
+  });
 });
